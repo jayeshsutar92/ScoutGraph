@@ -13,7 +13,8 @@
 - **No unauthorized web scraping** (no Playwright/Selenium/BeautifulSoup scraping of job boards, LinkedIn, Indeed, Glassdoor, etc.).
 - **No off-the-shelf labour-market analytics APIs** (do not delegate core market intelligence to third-party salary/talent analytics platforms).
 
-## 3. Repo Cleanliness
+## 3. Repo Cleanliness & Local Build Log
 
-- Ensure `.gitignore` covers `.env`, `.venv/`, `node_modules/`, `dist/`, `__pycache__/`, `.pytest_cache/`, and `*.pdf` (or verify confidential PDFs are absent before staging).
+- Ensure `.gitignore` covers `explain.txt`, `.env`, `.venv/`, `node_modules/`, `dist/`, `__pycache__/`, `.pytest_cache/`, and `*.pdf` (or verify confidential PDFs are absent before staging).
 - Do not leave temporary debug scripts or raw API dump artifacts inside tracked source folders.
+- **Local `explain.txt` Build Log:** When completing new feature milestones, **append** plain-English explanations to the root `explain.txt` below existing sections—never overwrite or delete earlier sections—and always keep `explain.txt` untracked and local-only (never stage, commit, or push it to GitHub).

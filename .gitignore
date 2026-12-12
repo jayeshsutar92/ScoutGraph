@@ -1,0 +1,31 @@
+# Local-only cumulative build log
+explain.txt
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+backend/.env
+backend/app/.env
+
+# Confidential assessment material
+Joveo_Talent_Agent_Assessment.pdf
+*.pdf
+
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node / Frontend build artifacts
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# IDE / OS metadata
+.vscode/
+.idea/
+.DS_Store
