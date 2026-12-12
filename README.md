@@ -71,6 +71,7 @@ Joveo/
 ├── AGENTS.md                            # Root AI assistant session instructions
 ├── PROJECT_STATE.md                     # Living milestone tracker and architecture decisions
 ├── README.md                            # Full-stack overview, setup, samples, and API guide
+├── start.bat                            # One-click Windows launcher for backend & frontend
 ├── .agents/                             # Workspace operating manual and engineering guardrails
 ├── .skills/                             # Modular execution runbooks
 ├── backend/
@@ -124,7 +125,40 @@ Joveo/
 - Adzuna API credentials (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`)
 - At least one supported LLM API key (`GROQ_API_KEY` or `GEMINI_API_KEY`)
 
-### 1. Backend Setup & Run
+### Initial One-Time Setup
+Before running either launch method below for the first time, set up dependencies and environment variables once:
+
+1. **Backend dependencies & `.env`:**
+   ```powershell
+   cd backend
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   Copy-Item .env.example .env
+   # Edit backend/.env and set ADZUNA_APP_ID, ADZUNA_APP_KEY, and GROQ_API_KEY (or GEMINI_API_KEY)
+   ```
+2. **Frontend dependencies & `.env`:**
+   ```powershell
+   cd frontend
+   npm install
+   Copy-Item .env.example .env
+   ```
+
+### Option A — One-Click Windows Launcher (`start.bat`)
+After completing the initial one-time setup, double-click `start.bat` at the repository root in File Explorer or run it from the root terminal:
+
+```powershell
+.\start.bat
+```
+
+This opens two dedicated terminal windows (`Talent Market Scout - Backend` and `Talent Market Scout - Frontend`) and exposes:
+- **Frontend:** `http://localhost:5173`
+- **Backend API:** `http://127.0.0.1:8000`
+- **Swagger Docs:** `http://127.0.0.1:8000/docs`
+
+### Option B — Manual Two-Terminal Setup
+
+1. **Terminal 1 — Backend Setup & Run:**
 ```powershell
 cd backend
 python -m venv .venv
@@ -141,8 +175,7 @@ cd backend
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-### 2. Frontend Setup & Run
-In a second PowerShell terminal:
+2. **Terminal 2 — Frontend Setup & Run:**
 ```powershell
 cd frontend
 npm install
