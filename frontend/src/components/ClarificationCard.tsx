@@ -79,7 +79,7 @@ export function ClarificationCard({
             onChange={(event) => setAnswers(event.target.value)}
             disabled={isLoading}
             placeholder="e.g., Senior Backend Software Engineer, Austin, hybrid"
-            className="mt-1.5 w-full rounded-xl border border-amber-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100"
+            className="mt-1.5 w-full rounded-xl border border-amber-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100"
           />
         </div>
 
@@ -97,7 +97,7 @@ export function ClarificationCard({
           <button
             type="submit"
             disabled={isLoading || !answers.trim()}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-indigo-300"
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-amber-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 disabled:cursor-not-allowed disabled:bg-amber-200 disabled:text-slate-500"
           >
             {isLoading ? (
               <>
