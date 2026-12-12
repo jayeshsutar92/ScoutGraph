@@ -23,6 +23,12 @@ from app.agent.tools import (
     resolve_country_and_currency,
 )
 from app.main import app
+from app.schemas.brief import (
+    BriefInsight,
+    BriefRecommendations,
+    HiringOutlook,
+    MarketBrief,
+)
 
 
 class _FakeStructuredRunnable:
@@ -98,6 +104,27 @@ class ScoutGraphTests(unittest.TestCase):
                     currency="USD",
                     note="Clarified to Senior Backend Software Engineer in Austin, Texas.",
                 )
+            if schema is MarketBrief:
+                return MarketBrief(
+                    summary="Analyzed 12 Backend Software Engineer postings in Austin, Texas.",
+                    insights=[
+                        BriefInsight(
+                            finding="12 deduplicated postings retrieved for Backend Software Engineer.",
+                            confidence="Medium",
+                            posting_count=12,
+                        )
+                    ],
+                    recommendations=BriefRecommendations(
+                        suggested_title="Senior Backend Software Engineer",
+                        salary_band="USD 1,027,500 – 1,082,500 (median: USD 1,055,000)",
+                        top_skills=["Python", "PostgreSQL"],
+                    ),
+                    hiring_outlook=HiringOutlook(
+                        status="Competitive",
+                        reason="Moderate active supply with 12 matching postings.",
+                    ),
+                    run_notes=[],
+                )
             raise AssertionError(f"Unexpected schema: {schema}")
 
         fake_llm = _FakeLLM(
@@ -149,17 +176,39 @@ class ScoutGraphTests(unittest.TestCase):
 
     def test_clear_request_skips_clarify_node(self) -> None:
         def structured_handler(schema: type[Any], messages: list[Any]) -> Any:
-            self.assertIs(schema, IntakeExtraction)
-            return IntakeExtraction(
-                role="Data Analyst",
-                location="Bangalore",
-                seniority=None,
-                work_mode=None,
-                currency="INR",
-                is_clear=True,
-                clarifying_questions=[],
-                note="Clear role and location.",
-            )
+            if schema is IntakeExtraction:
+                return IntakeExtraction(
+                    role="Data Analyst",
+                    location="Bangalore",
+                    seniority=None,
+                    work_mode=None,
+                    currency="INR",
+                    is_clear=True,
+                    clarifying_questions=[],
+                    note="Clear role and location.",
+                )
+            if schema is MarketBrief:
+                return MarketBrief(
+                    summary="Analyzed 15 Data Analyst postings in Bangalore.",
+                    insights=[
+                        BriefInsight(
+                            finding="15 deduplicated postings observed in Bangalore.",
+                            confidence="Medium",
+                            posting_count=15,
+                        )
+                    ],
+                    recommendations=BriefRecommendations(
+                        suggested_title="Data Analyst",
+                        salary_band="INR 1,285,000 – 1,355,000 (median: INR 1,320,000)",
+                        top_skills=["SQL", "Python"],
+                    ),
+                    hiring_outlook=HiringOutlook(
+                        status="Competitive",
+                        reason="Moderate demand across 15 Bangalore postings.",
+                    ),
+                    run_notes=[],
+                )
+            raise AssertionError(f"Unexpected schema: {schema}")
 
         fake_llm = _FakeLLM(
             structured_handler=structured_handler,
@@ -197,16 +246,39 @@ class ScoutGraphTests(unittest.TestCase):
 
     def test_broaden_search_stops_at_retry_count_two(self) -> None:
         def structured_handler(schema: type[Any], messages: list[Any]) -> Any:
-            return IntakeExtraction(
-                role="Staff Quantum Compiler Engineer",
-                location="Austin, Texas",
-                seniority="staff",
-                work_mode=None,
-                currency="USD",
-                is_clear=True,
-                clarifying_questions=[],
-                note="Clear.",
-            )
+            if schema is IntakeExtraction:
+                return IntakeExtraction(
+                    role="Staff Quantum Compiler Engineer",
+                    location="Austin, Texas",
+                    seniority="staff",
+                    work_mode=None,
+                    currency="USD",
+                    is_clear=True,
+                    clarifying_questions=[],
+                    note="Clear.",
+                )
+            if schema is MarketBrief:
+                return MarketBrief(
+                    summary="Limited market activity for Staff Quantum Compiler Engineer in Austin, Texas.",
+                    insights=[
+                        BriefInsight(
+                            finding="Only 2 postings retrieved after broadening.",
+                            confidence="Low",
+                            posting_count=2,
+                        )
+                    ],
+                    recommendations=BriefRecommendations(
+                        suggested_title="Staff Quantum Compiler Engineer",
+                        salary_band="USD 1,252,500 – 1,257,500 (median: USD 1,255,000)",
+                        top_skills=[],
+                    ),
+                    hiring_outlook=HiringOutlook(
+                        status="Hard to fill",
+                        reason="Very narrow posting volume after broadening retries.",
+                    ),
+                    run_notes=[],
+                )
+            raise AssertionError(f"Unexpected schema: {schema}")
 
         fake_llm = _FakeLLM(structured_handler=structured_handler, tool_calls=[])
         graph = build_scout_graph(checkpointer=MemorySaver(), llm_factory=lambda: fake_llm)
@@ -347,13 +419,34 @@ class ScoutGraphTests(unittest.TestCase):
                     clarifying_questions=["Which engineering specialty?"],
                     note="Ambiguous.",
                 )
-            return ClarificationResolution(
-                role="Data Engineer",
-                location="Texas",
-                seniority="mid",
-                work_mode="remote",
-                currency="USD",
-                note="Resolved.",
+            if schema is ClarificationResolution:
+                return ClarificationResolution(
+                    role="Data Engineer",
+                    location="Texas",
+                    seniority="mid",
+                    work_mode="remote",
+                    currency="USD",
+                    note="Resolved.",
+                )
+            return MarketBrief(
+                summary="Analyzed 10 Data Engineer postings in Texas.",
+                insights=[
+                    BriefInsight(
+                        finding="10 deduplicated postings matched in Texas.",
+                        confidence="Medium",
+                        posting_count=10,
+                    )
+                ],
+                recommendations=BriefRecommendations(
+                    suggested_title="Data Engineer",
+                    salary_band="USD 1,272,500 – 1,317,500 (median: USD 1,295,000)",
+                    top_skills=["SQL", "Python"],
+                ),
+                hiring_outlook=HiringOutlook(
+                    status="Hard to fill",
+                    reason="Moderate sample size in a specialized engineering market.",
+                ),
+                run_notes=[],
             )
 
         fake_llm = _FakeLLM(structured_handler=structured_handler, tool_calls=[])
@@ -389,9 +482,11 @@ class ScoutGraphTests(unittest.TestCase):
             )
             self.assertEqual(resume_res.status_code, 200)
             resume_body = resume_res.json()
-            self.assertEqual(resume_body["status"], "fetched")
+            self.assertEqual(resume_body["status"], "completed")
             self.assertEqual(resume_body["role"], "Data Engineer")
             self.assertEqual(resume_body["deduped_postings_count"], 10)
+            self.assertIsNotNone(resume_body["market_brief"])
+            self.assertIn("# Talent Market Scout Brief", resume_body["market_brief_markdown"])
 
 
 if __name__ == "__main__":

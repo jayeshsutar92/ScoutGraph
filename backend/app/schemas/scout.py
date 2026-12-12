@@ -1,6 +1,8 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+from app.schemas.brief import MarketBrief
 
 
 class ScoutStartRequest(BaseModel):
@@ -33,7 +35,7 @@ class PostingPreview(BaseModel):
 class ScoutRunResponse(BaseModel):
     """Response returned by /api/scout/start and /api/scout/resume."""
 
-    status: Literal["paused", "fetched"]
+    status: Literal["paused", "completed"]
     thread_id: str
     questions: list[str] = Field(default_factory=list)
     role: str | None = None
@@ -45,4 +47,7 @@ class ScoutRunResponse(BaseModel):
     deduped_postings_count: int = 0
     deduped_postings_preview: list[PostingPreview] = Field(default_factory=list)
     retry_count: int = 0
+    analytics_summary: dict[str, Any] = Field(default_factory=dict)
+    market_brief: MarketBrief | None = None
+    market_brief_markdown: str | None = None
     run_notes: list[str] = Field(default_factory=list)

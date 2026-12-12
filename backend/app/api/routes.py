@@ -6,6 +6,7 @@ from langgraph.types import Command
 
 from app.agent.graph import scout_graph
 from app.agent.state import build_initial_state
+from app.schemas.brief import MarketBrief
 from app.schemas.scout import (
     PostingPreview,
     ScoutResumeRequest,
@@ -70,11 +71,17 @@ def _format_graph_result(thread_id: str, result: dict[str, Any]) -> ScoutRunResp
             deduped_postings_count=len(deduped_postings),
             deduped_postings_preview=[],
             retry_count=int(result.get("retry_count") or 0),
+            analytics_summary={},
+            market_brief=None,
+            market_brief_markdown=None,
             run_notes=list(result.get("run_notes") or []),
         )
 
+    raw_brief = result.get("market_brief")
+    brief_model = MarketBrief.model_validate(raw_brief) if isinstance(raw_brief, dict) else None
+
     return ScoutRunResponse(
-        status="fetched",
+        status="completed",
         thread_id=thread_id,
         questions=[],
         role=result.get("role"),
@@ -86,6 +93,9 @@ def _format_graph_result(thread_id: str, result: dict[str, Any]) -> ScoutRunResp
         deduped_postings_count=len(deduped_postings),
         deduped_postings_preview=_build_postings_preview(deduped_postings),
         retry_count=int(result.get("retry_count") or 0),
+        analytics_summary=dict(result.get("analytics_summary") or {}),
+        market_brief=brief_model,
+        market_brief_markdown=result.get("market_brief_markdown"),
         run_notes=list(result.get("run_notes") or []),
     )
 

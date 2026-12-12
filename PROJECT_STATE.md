@@ -2,8 +2,8 @@
 
 ## Current Status
 
-- **Phase**: Day 1 / Early Day 2 — Core LangGraph `StateGraph` (`ScoutState`, `MemorySaver`, `interrupt()`, `Command(resume=...)`), Adzuna `@tool` with deduplication & `429`/timeout resilience, and FastAPI `/api/scout/start` + `/api/scout/resume` endpoints are implemented and verified with unit tests.
-- **Next Step**: Implement deterministic compensation/skill normalizer (median, Q1–Q3, disclosure rate, `>200` posting batching) and `with_structured_output(MarketBrief)` synthesizer in `backend/app/`.
+- **Phase**: Day 2 — Deterministic analytics engine (`analytics.py`), `MarketBrief` Pydantic v2 schema + Markdown renderer (`schemas/brief.py`), `analyze_market_node` & `write_brief_node`, and updated FastAPI `/api/scout/start` + `/api/scout/resume` endpoints are implemented and verified.
+- **Next Step**: Build the React + TypeScript + Tailwind UI in `frontend/src/` (intake, HITL pause/resume, structured + JSON/Markdown brief view) and verify `npm run lint` and `npm run build`.
 
 ## Technology Stack
 
@@ -52,9 +52,9 @@
 - [x] FastAPI endpoints (`/api/scout/start`, `/api/scout/resume`, `/health`) wired to `StateGraph`
 
 ### Day 2 — Deterministic Analytics, Synthesis, API & Minimal UI
-- [ ] Deterministic compensation normalizer (median, Q1–Q3, disclosure rate) and canonical skill counter (`>200` posting batching)
-- [ ] `llm.with_structured_output(MarketBrief)` synthesis + confidence grading + Markdown formatter
-- [ ] Wire full `MarketBrief` output into FastAPI endpoints
+- [x] Deterministic compensation normalizer (median, Q1–Q3, disclosure rate) and canonical skill counter (`>200` posting batching)
+- [x] `llm.with_structured_output(MarketBrief)` synthesis + confidence grading + Markdown formatter
+- [x] Wire full `MarketBrief` JSON + Markdown outputs into FastAPI endpoints (`/api/scout/start`, `/api/scout/resume`)
 - [ ] React + TypeScript + Tailwind UI in `frontend/src/` (intake, HITL pause/resume, brief + JSON/Markdown view) passing `npm run lint` and `npm run build`
 
 ### Day 3 — Edge-Case Hardening, Tests, Samples & Final Docs

@@ -8,9 +8,11 @@ from langgraph.graph.state import CompiledStateGraph
 
 from app.agent.nodes import (
     broaden_search_node,
+    make_analyze_market_node,
     make_clarify_node,
     make_fetch_postings_node,
     make_intake_node,
+    make_write_brief_node,
     plan_search_node,
 )
 from app.agent.state import ScoutState
@@ -25,8 +27,8 @@ def route_after_intake(state: ScoutState) -> Literal["clarify_node", "plan_searc
     return "plan_search_node"
 
 
-def route_after_fetch(state: ScoutState) -> Literal["broaden_search_node", "__end__"]:
-    """Broaden and retry on sparse postings up to retry_count == 2."""
+def route_after_fetch(state: ScoutState) -> Literal["broaden_search_node", "analyze_market_node"]:
+    """Broaden and retry on sparse postings up to retry_count == 2, then analyze."""
     settings = get_settings()
     deduped_count = len(state.get("deduped_postings") or [])
     retry_count = int(state.get("retry_count") or 0)
@@ -34,7 +36,7 @@ def route_after_fetch(state: ScoutState) -> Literal["broaden_search_node", "__en
 
     if deduped_count < settings.min_postings_threshold and retry_count < max_retries:
         return "broaden_search_node"
-    return END
+    return "analyze_market_node"
 
 
 def build_scout_graph(
@@ -49,6 +51,8 @@ def build_scout_graph(
     graph.add_node("plan_search_node", plan_search_node)
     graph.add_node("fetch_postings_node", make_fetch_postings_node(llm_factory=llm_factory))
     graph.add_node("broaden_search_node", broaden_search_node)
+    graph.add_node("analyze_market_node", make_analyze_market_node(llm_factory=llm_factory))
+    graph.add_node("write_brief_node", make_write_brief_node(llm_factory=llm_factory))
 
     graph.add_edge(START, "intake_node")
     graph.add_conditional_edges(
@@ -66,10 +70,12 @@ def build_scout_graph(
         route_after_fetch,
         {
             "broaden_search_node": "broaden_search_node",
-            END: END,
+            "analyze_market_node": "analyze_market_node",
         },
     )
     graph.add_edge("broaden_search_node", "fetch_postings_node")
+    graph.add_edge("analyze_market_node", "write_brief_node")
+    graph.add_edge("write_brief_node", END)
 
     active_checkpointer = checkpointer if checkpointer is not None else MemorySaver()
     return graph.compile(checkpointer=active_checkpointer)

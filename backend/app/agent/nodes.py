@@ -7,6 +7,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
+from app.agent.analytics import build_analytics_summary
 from app.agent.state import ScoutState
 from app.agent.tools import (
     deduplicate_postings,
@@ -14,6 +15,14 @@ from app.agent.tools import (
     search_adzuna_jobs,
 )
 from app.core.llm import get_chat_model
+from app.schemas.brief import (
+    BriefInsight,
+    BriefRecommendations,
+    HiringOutlook,
+    HiringOutlookStatus,
+    MarketBrief,
+    render_brief_markdown,
+)
 
 _GENERIC_ROLES = {
     "engineer",
@@ -530,3 +539,313 @@ def broaden_search_node(state: ScoutState) -> dict[str, Any]:
         "search_plan": plan,
         "run_notes": [f"Broadening search (retry {next_retry}/2): {reason}"],
     }
+
+
+def make_analyze_market_node(llm_factory: Callable[[], BaseChatModel] = get_chat_model):
+    """Build the node that runs deterministic demand, salary, skill, and batch analytics."""
+
+    def analyze_market_node(state: ScoutState) -> dict[str, Any]:
+        deduped = list(state.get("deduped_postings") or [])
+        currency = (state.get("currency") or "USD").upper()
+        summary_bundle = build_analytics_summary(
+            deduped,
+            target_currency=currency,
+            llm_factory=llm_factory,
+        )
+        batch_analyses = list(summary_bundle.pop("batch_analyses", []))
+
+        demand = summary_bundle["demand"]
+        comp = summary_bundle["compensation"]
+        skills = summary_bundle["skills"]
+        conf = summary_bundle["confidence"]
+
+        notes: list[str] = []
+        if skills.get("was_batched"):
+            notes.append(
+                f"Large result set ({demand['total_postings']} postings > 200): "
+                f"processed in {skills['batch_count']} batch(es) of up to 45 postings."
+            )
+        notes.extend(comp.get("assumptions") or [])
+        notes.append(
+            f"Deterministic analytics: {demand['total_postings']} deduped postings, "
+            f"{comp['disclosure_pct']}% pay disclosure ({comp['disclosed_count']}/{demand['total_postings']}), "
+            f"median={comp['median'] if comp['median'] is not None else 'N/A'}, "
+            f"overall_confidence={conf['overall']}."
+        )
+
+        return {
+            "batch_analyses": batch_analyses,
+            "analytics_summary": summary_bundle,
+            "run_notes": notes,
+        }
+
+    return analyze_market_node
+
+
+def _dedupe_notes(notes: list[str]) -> list[str]:
+    """Preserve note order while removing exact duplicates."""
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for note in notes:
+        cleaned = note.strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            ordered.append(cleaned)
+    return ordered
+
+
+def _build_consolidated_run_notes(state: ScoutState) -> list[str]:
+    """Assemble transparent audit notes from prior steps, HITL Q&A, and batch metadata."""
+    notes = list(state.get("run_notes") or [])
+    questions = list(state.get("clarifying_questions") or [])
+    answers = state.get("user_answers")
+    if questions and answers:
+        notes.append(f"Clarifying questions asked ({len(questions)}): {' | '.join(questions)} -> Answer: {answers}")
+    return _dedupe_notes(notes)
+
+
+def _infer_hiring_outlook(deduped_count: int, disclosure_rate: float) -> tuple[HiringOutlookStatus, str]:
+    """Determine grounded hiring outlook status and rationale from observed signals."""
+    if deduped_count == 0:
+        return (
+            "Hard to fill",
+            "Zero active postings matched after search broadening; talent pool or title alignment is very narrow.",
+        )
+    if deduped_count >= 25 and disclosure_rate >= 0.30:
+        return (
+            "Favourable",
+            f"Active supply signal with {deduped_count} deduplicated postings and {round(disclosure_rate * 100, 1)}% pay transparency.",
+        )
+    if deduped_count >= 12:
+        return (
+            "Competitive",
+            f"Moderate market activity ({deduped_count} deduplicated postings) where clear compensation and core skills help win candidates.",
+        )
+    return (
+        "Hard to fill",
+        f"Limited posting volume ({deduped_count} deduplicated postings) indicates a thinner or specialized talent market.",
+    )
+
+
+def _build_deterministic_brief(
+    state: ScoutState,
+    analytics: dict[str, Any],
+    consolidated_notes: list[str],
+) -> MarketBrief:
+    """Construct a fully grounded fallback MarketBrief without inventing numbers."""
+    role = (state.get("role") or "Target Role").strip()
+    location = (state.get("location") or "Target Market").strip()
+    demand = analytics.get("demand") or {}
+    comp = analytics.get("compensation") or {}
+    skills_block = analytics.get("skills") or {}
+    conf = analytics.get("confidence") or {}
+
+    total_postings = int(demand.get("total_postings") or 0)
+    top_employers = list(demand.get("top_employers") or [])
+    top_skills_list = list(skills_block.get("top_skills") or [])
+    overall_conf = conf.get("overall", "Low")
+    vol_conf = conf.get("volume", "Low")
+    comp_conf = conf.get("compensation", "Low")
+
+    if total_postings == 0:
+        return MarketBrief(
+            summary=(
+                f"No active job postings were found for {role} in {location} across the searched Adzuna windows. "
+                "Broaden the role title or expand the geographic scope before finalizing hiring targets."
+            ),
+            insights=[
+                BriefInsight(
+                    finding=f"Zero matching postings were returned for '{role}' in '{location}' after bounded search retries.",
+                    confidence="Low",
+                    posting_count=0,
+                )
+            ],
+            recommendations=BriefRecommendations(
+                suggested_title=role,
+                salary_band="Insufficient disclosed salary data",
+                top_skills=[],
+            ),
+            hiring_outlook=HiringOutlook(
+                status="Hard to fill",
+                reason="Zero matching postings retrieved after broadening retries; widen title or location criteria.",
+            ),
+            run_notes=consolidated_notes,
+        )
+
+    insights: list[BriefInsight] = [
+        BriefInsight(
+            finding=f"Observed {total_postings} deduplicated postings for {role} in {location} "
+            f"({demand.get('recency', {}).get('last_7d', 0)} posted within 7 days).",
+            confidence=vol_conf,
+            posting_count=total_postings,
+        )
+    ]
+
+    if top_employers:
+        employer_summary = ", ".join(f"{e['company']} ({e['count']})" for e in top_employers[:3])
+        insights.append(
+            BriefInsight(
+                finding=f"Top hiring employers in the sample include {employer_summary}.",
+                confidence=vol_conf,
+                posting_count=sum(int(e["count"]) for e in top_employers[:3]),
+            )
+        )
+
+    disclosed_count = int(comp.get("disclosed_count") or 0)
+    if disclosed_count > 0:
+        insights.append(
+            BriefInsight(
+                finding=(
+                    f"Pay was disclosed in {disclosed_count}/{total_postings} postings "
+                    f"({comp.get('disclosure_pct', 0.0)}%), with an annual band of {comp.get('salary_band_text')}."
+                ),
+                confidence=comp_conf,
+                posting_count=disclosed_count,
+            )
+        )
+    else:
+        insights.append(
+            BriefInsight(
+                finding="None of the fetched postings disclosed numeric salary ranges; compensation benchmarks are omitted.",
+                confidence="Low",
+                posting_count=total_postings,
+            )
+        )
+
+    if top_skills_list:
+        skill_desc = ", ".join(f"{s['skill']} ({s['posting_count']})" for s in top_skills_list[:5])
+        insights.append(
+            BriefInsight(
+                finding=f"Most frequently requested skills across postings: {skill_desc}.",
+                confidence=overall_conf,
+                posting_count=int(top_skills_list[0]["posting_count"]),
+            )
+        )
+
+    outlook_status, outlook_reason = _infer_hiring_outlook(total_postings, float(comp.get("disclosure_rate") or 0.0))
+    return MarketBrief(
+        summary=(
+            f"Analyzed {total_postings} deduplicated postings for {role} in {location}. "
+            f"Pay disclosure stands at {comp.get('disclosure_pct', 0.0)}%, and overall signal confidence is {overall_conf}."
+        ),
+        insights=insights,
+        recommendations=BriefRecommendations(
+            suggested_title=role,
+            salary_band=str(comp.get("salary_band_text") or "Insufficient disclosed salary data"),
+            top_skills=[str(s["skill"]) for s in top_skills_list[:8]],
+        ),
+        hiring_outlook=HiringOutlook(status=outlook_status, reason=outlook_reason),
+        run_notes=consolidated_notes,
+    )
+
+
+def make_write_brief_node(llm_factory: Callable[[], BaseChatModel] = get_chat_model):
+    """Build the node that generates a grounded, Pydantic-validated MarketBrief and Markdown output."""
+
+    def write_brief_node(state: ScoutState) -> dict[str, Any]:
+        analytics = state.get("analytics_summary") or {}
+        deduped_count = len(state.get("deduped_postings") or [])
+        consolidated_notes = _build_consolidated_run_notes(state)
+        extra_notes: list[str] = []
+
+        if deduped_count == 0:
+            brief = _build_deterministic_brief(state, analytics, consolidated_notes)
+            markdown = render_brief_markdown(brief)
+            return {
+                "market_brief": brief.model_dump(),
+                "market_brief_markdown": markdown,
+                "run_notes": ["Brief generation: returned Low-confidence empty-result MarketBrief."],
+            }
+
+        role = (state.get("role") or "Target Role").strip()
+        location = (state.get("location") or "Target Market").strip()
+        comp = analytics.get("compensation") or {}
+        skills_block = analytics.get("skills") or {}
+        conf = analytics.get("confidence") or {}
+        top_skill_names = [str(s["skill"]) for s in (skills_block.get("top_skills") or [])[:8]]
+
+        grounding_payload = {
+            "role": role,
+            "location": location,
+            "seniority": state.get("seniority"),
+            "work_mode": state.get("work_mode"),
+            "currency": state.get("currency"),
+            "analytics": analytics,
+            "run_notes": consolidated_notes,
+        }
+        system_prompt = (
+            "You are a Talent Market Intelligence writer producing a strict Pydantic MarketBrief.\n"
+            "STRICT GROUNDING RULES:\n"
+            "1. Use ONLY numbers, employer names, salary bands, and skill counts present in the provided JSON.\n"
+            "2. NEVER invent salaries, posting counts, or employers.\n"
+            "3. Keep summary to 2-3 crisp sentences covering role, location, volume, and compensation signal.\n"
+            "4. Tag each insight's confidence using the provided confidence profile "
+            f"(overall={conf.get('overall', 'Low')}, volume={conf.get('volume', 'Low')}, "
+            f"compensation={conf.get('compensation', 'Low')}) and exact backing posting_count <= {deduped_count}.\n"
+            "5. If disclosed_count == 0, set salary_band to 'Insufficient disclosed salary data'.\n"
+            "6. Provide a one-line hiring_outlook reason."
+        )
+
+        brief: MarketBrief | None = None
+        last_error: str | None = None
+
+        for attempt in range(2):
+            try:
+                llm = llm_factory()
+                structured_llm = llm.with_structured_output(MarketBrief)
+                candidate = structured_llm.invoke(
+                    [
+                        SystemMessage(content=system_prompt),
+                        HumanMessage(content=json.dumps(grounding_payload, ensure_ascii=False)),
+                    ]
+                )
+                brief = candidate if isinstance(candidate, MarketBrief) else MarketBrief.model_validate(candidate)
+                break
+            except Exception as exc:
+                last_error = exc.__class__.__name__
+
+        if brief is None:
+            fallback_note = f"Brief LLM fallback ({last_error or 'error'}): generated deterministic grounded brief."
+            extra_notes.append(fallback_note)
+            brief = _build_deterministic_brief(state, analytics, _dedupe_notes(consolidated_notes + extra_notes))
+        else:
+            # Grounding post-checks: prevent hallucinated counts, salaries, or missing audit notes.
+            clamped_insights: list[BriefInsight] = []
+            for item in brief.insights:
+                clamped_count = max(0, min(item.posting_count, deduped_count))
+                clamped_insights.append(
+                    BriefInsight(
+                        finding=item.finding,
+                        confidence=item.confidence,
+                        posting_count=clamped_count,
+                    )
+                )
+            if not clamped_insights:
+                clamped_insights = _build_deterministic_brief(state, analytics, consolidated_notes).insights
+
+            salary_band = brief.recommendations.salary_band
+            if int(comp.get("disclosed_count") or 0) == 0:
+                salary_band = "Insufficient disclosed salary data"
+
+            resolved_skills = brief.recommendations.top_skills or top_skill_names
+            brief = MarketBrief(
+                summary=brief.summary,
+                insights=clamped_insights,
+                recommendations=BriefRecommendations(
+                    suggested_title=brief.recommendations.suggested_title or role,
+                    salary_band=salary_band,
+                    top_skills=resolved_skills,
+                ),
+                hiring_outlook=brief.hiring_outlook,
+                run_notes=_dedupe_notes(consolidated_notes + list(brief.run_notes or [])),
+            )
+            extra_notes.append("Brief generation: validated structured MarketBrief and rendered Markdown.")
+
+        markdown = render_brief_markdown(brief)
+        return {
+            "market_brief": brief.model_dump(),
+            "market_brief_markdown": markdown,
+            "run_notes": extra_notes,
+        }
+
+    return write_brief_node

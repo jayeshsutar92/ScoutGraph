@@ -18,6 +18,10 @@ class ScoutState(TypedDict):
     raw_postings: list[dict[str, Any]]
     deduped_postings: list[dict[str, Any]]
     retry_count: int
+    batch_analyses: list[dict[str, Any]]
+    analytics_summary: dict[str, Any]
+    market_brief: dict[str, Any] | None
+    market_brief_markdown: str | None
     run_notes: Annotated[list[str], operator.add]
 
 
@@ -37,5 +41,9 @@ def build_initial_state(raw_request: str) -> ScoutState:
         raw_postings=[],
         deduped_postings=[],
         retry_count=0,
+        batch_analyses=[],
+        analytics_summary={},
+        market_brief=None,
+        market_brief_markdown=None,
         run_notes=[],
     )
