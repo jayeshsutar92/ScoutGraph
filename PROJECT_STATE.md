@@ -2,8 +2,8 @@
 
 ## Current Status
 
-- **Phase**: Day 2 — Deterministic analytics engine (`analytics.py`), `MarketBrief` Pydantic v2 schema + Markdown renderer (`schemas/brief.py`), `analyze_market_node` & `write_brief_node`, and updated FastAPI `/api/scout/start` + `/api/scout/resume` endpoints are implemented and verified.
-- **Next Step**: Build the React + TypeScript + Tailwind UI in `frontend/src/` (intake, HITL pause/resume, structured + JSON/Markdown brief view) and verify `npm run lint` and `npm run build`.
+- **Phase**: Complete — Full-stack Talent Market Scout Agent implemented, verified across backend unit tests, live Adzuna + LLM sample runs (`backend/samples/`), and strict TypeScript + ESLint + Vite frontend checks.
+- **Next Step**: Ready for demonstration, code review, or production checkpointer (`SqliteSaver`/`PostgresSaver`) upgrade if deployed beyond local single-process runs.
 
 ## Technology Stack
 
@@ -55,10 +55,10 @@
 - [x] Deterministic compensation normalizer (median, Q1–Q3, disclosure rate) and canonical skill counter (`>200` posting batching)
 - [x] `llm.with_structured_output(MarketBrief)` synthesis + confidence grading + Markdown formatter
 - [x] Wire full `MarketBrief` JSON + Markdown outputs into FastAPI endpoints (`/api/scout/start`, `/api/scout/resume`)
-- [ ] React + TypeScript + Tailwind UI in `frontend/src/` (intake, HITL pause/resume, brief + JSON/Markdown view) passing `npm run lint` and `npm run build`
+- [x] React + TypeScript + Tailwind UI in `frontend/src/` (intake, HITL pause/resume, brief + JSON/Markdown view) passing `npm run lint`, `tsc --noEmit`, and `npm run build`
 
 ### Day 3 — Edge-Case Hardening, Tests, Samples & Final Docs
-- [ ] Automated `pytest` suite covering HITL pause/resume, skip-clarify, `retry_count <= 2`, dedupe, salary math, `>200` batching, empty results, missing salaries, and `429`/timeouts
-- [ ] Generate reproducible `backend/samples/` JSON + Markdown briefs for `"Data Analyst, Bangalore"` and `"Engineer, Texas"`
-- [ ] Complete root `README.md` and 1-page architecture & failure-mode write-up
-- [ ] Final repo hygiene check (`Jay <jayeshsutar312@gmail.com>`, no `.env` or confidential PDF)
+- [x] Automated backend test suite covering HITL pause/resume, skip-clarify, `retry_count <= 2`, dedupe, salary math, `>200` batching, empty results, missing salaries, and `429`/timeouts
+- [x] Generate reproducible `backend/samples/` JSON + Markdown briefs for `"Data Analyst, Bangalore"` and `"Engineer, Texas"`
+- [x] Complete root `README.md` (with known limitations and AI disclosure)
+- [x] Final repo hygiene check (`Jay <jayeshsutar312@gmail.com>`, no `.env`, `explain.txt`, or confidential PDF)

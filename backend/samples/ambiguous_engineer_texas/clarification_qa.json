@@ -1,0 +1,17 @@
+{
+  "raw_request": "Engineer, Texas",
+  "thread_id": "sample-ambiguous-81ab84d8",
+  "questions": [
+    "What specific engineering discipline are you interested in (e.g., Software Engineer, Mechanical Engineer, Electrical Engineer)?",
+    "Do you have a preferred seniority level (e.g., junior, mid, senior)?",
+    "Are you looking for remote, hybrid, or onsite positions?"
+  ],
+  "user_answers": "Senior Backend Software Engineer, Austin, Texas, hybrid",
+  "resolved_scope": {
+    "role": "Senior Backend Software Engineer",
+    "location": "Austin, Texas",
+    "seniority": "senior",
+    "work_mode": "hybrid",
+    "currency": "USD"
+  }
+}

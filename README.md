@@ -1,21 +1,22 @@
 # Talent Market Scout Agent
 
-An AI-powered talent market intelligence assistant built with **LangGraph**, **FastAPI**, **LangChain**, and **React + TypeScript**. Given a hiring prompt (for example, `"Data Analyst, Bangalore"` or `"Engineer, Texas"`), the agent parses hiring intent, pauses for human clarification when scope is ambiguous, queries live public job postings via the official Adzuna Jobs API, runs deterministic Python compensation/skill analytics, and produces a validated JSON + Markdown **Market Brief** with explicit confidence grades.
+An AI-powered talent market intelligence assistant built with **LangGraph**, **FastAPI**, **LangChain**, and **React + TypeScript**. Given a hiring prompt (for example, `"Data Analyst, Bangalore"` or `"Engineer, Texas"`), the agent parses hiring intent, pauses for human clarification when scope is ambiguous, queries live public job postings via the official Adzuna Jobs API, runs deterministic Python compensation and skill analytics, and produces a validated JSON + Markdown **Market Brief** with explicit confidence grades.
 
 ---
 
 ## 1. Overview
 
-Hiring teams and recruiters often start with broad or underspecified requests that yield noisy job-board results or ungrounded salary estimates. **Talent Market Scout Agent** addresses this by combining:
+Hiring teams and recruiters often start with broad or underspecified requests that yield noisy job-board results or ungrounded salary estimates. **Talent Market Scout Agent** solves this by combining:
 
 - **Targeted Ambiguity Resolution:** Detects underspecified roles or missing geography up front and pauses cleanly for `1–3` clarifying questions instead of guessing blindly.
 - **Grounded Live Data Ingestion:** Uses the official **Adzuna Jobs API** bound as a LangChain `@tool` (zero unauthorized scraping) with graceful HTTP `429` rate-limit and timeout resilience.
 - **Deterministic Analytics (Zero LLM Arithmetic):** Computes posting volume, recency, top employers, annualized compensation median and middle 50% (Q1–Q3), pay disclosure rate, and once-per-posting canonical skill frequencies in pure Python.
 - **Large-Dataset Batching & Structured Briefs:** Splits datasets over `200` postings into bounded batches (`45` postings/batch) and outputs a strict Pydantic `MarketBrief` alongside rendered Markdown.
+- **Single-Workspace HITL Web UI:** Clean React + TypeScript + Tailwind interface supporting prompt submission, inline clarification resume, formatted brief exploration, Markdown/JSON switching, and one-click export.
 
 ---
 
-## 2. Implemented Architecture & Workflow
+## 2. Architecture & Workflow
 
 The orchestration engine is built as an explicit LangGraph `StateGraph` backed by a strictly typed `ScoutState` and an in-memory `MemorySaver` checkpointer:
 
@@ -42,25 +43,16 @@ intake_node ──(route_after_intake)──┬──[is_clear == False]──�
                                                                              write_brief_node ──► END
 ```
 
-### Core Components
-- **Typed `ScoutState` (`backend/app/agent/state.py`):** Tracks `raw_request`, `role`, `location`, `seniority`, `work_mode`, `currency`, `is_clear`, `clarifying_questions`, `user_answers`, `search_plan`, `raw_postings`, `deduped_postings`, `retry_count`, `batch_analyses`, `analytics_summary`, `market_brief`, `market_brief_markdown`, and an ordered `run_notes` reducer (`operator.add`).
-- **Human-in-the-Loop Clarification (`intake_node` & `clarify_node`):**
-  - Clear prompts (e.g., `"Data Analyst, Bangalore"`) bypass clarification immediately.
-  - Ambiguous prompts (e.g., `"Engineer, Texas"`) pause at `clarify_node` via LangGraph `interrupt()` and persist checkpoint state under `thread_id` until resumed via `Command(resume=...)`.
-- **Adzuna `@tool` & Deduplication (`backend/app/agent/tools.py`):**
-  - Maps target locations to Adzuna country codes and currencies (e.g., Bangalore → `in` / `INR`, Texas → `us` / `USD`, London → `gb` / `GBP`).
-  - Handles HTTP `429`, `5xx`, and `httpx.TimeoutException` cleanly with bounded backoff and caps broadening retries at `retry_count <= 2`.
-  - Deduplicates listings across external IDs, stripped canonical URLs, and normalized `(company, title, location)` signatures while retaining the record with richer salary/description data.
-- **Deterministic Analytics Engine (`backend/app/agent/analytics.py`):**
-  - **Demand & Recency:** Exact deduplicated count, `24h` / `7d` / `30d` recency buckets, and top hiring employers.
-  - **Compensation Normalization:** Separates disclosed vs. undisclosed salaries, computes pay disclosure `%`, normalizes hourly (`×2080`), daily (`×260`), and monthly (`×12`) rates into annualized figures in the target currency, and computes **median** and **middle 50% (Q1–Q3)**. Zero-salary runs return `"Insufficient disclosed salary data"` instead of fabricating ranges.
-  - **Canonical Skill Merging:** Normalizes variants (`"Postgres"` / `"PostgreSQL"`, `"JS"` / `"JavaScript"`, `"React.js"` / `"React"`, `"AWS"` / `"Amazon Web Services"`, `"K8s"` / `"Kubernetes"`) and counts each skill **at most once per posting**.
-  - **Bounded Batching (`> 200` Postings):** Splits `len(deduped_postings) > 200` into `45`-posting chunks for bounded skill extraction before deterministic cross-batch aggregation.
-- **Confidence Thresholds & Structured Brief (`backend/app/schemas/brief.py` & `write_brief_node`):**
-  - **High:** `>= 25` deduplicated postings **and** `>= 30%` pay disclosure.
-  - **Medium:** `8–24` deduplicated postings (or `>= 25` postings with `< 30%` pay disclosure).
-  - **Low:** `< 8` deduplicated postings (including `0`-result runs).
-  - Uses `llm.with_structured_output(MarketBrief)` with post-validation grounding guards and deterministic fallback, then renders Markdown via `render_brief_markdown`.
+### Confidence Tag Thresholds
+Every insight and overall brief confidence grade is assigned deterministically from observed data volume and compensation transparency:
+- **High:** `>= 25` deduplicated postings **and** `>= 30%` pay disclosure rate.
+- **Medium:** `8–24` deduplicated postings (or `>= 25` postings when pay disclosure is `< 30%`).
+- **Low:** `< 8` deduplicated postings (including `0`-result runs).
+
+### Deterministic Grounding Guarantees
+- **Deduplication (`backend/app/agent/tools.py`):** Merges duplicates across external IDs, stripped canonical URLs, and normalized `(company, title, location)` signatures while retaining the record with richer salary and description data.
+- **Bounded Retries:** `broaden_search_node` is strictly capped at `retry_count <= 2` (first dropping strict seniority and widening the window to 60 days; then widening location scope and expanding to 90 days).
+- **Compensation & Skills (`backend/app/agent/analytics.py`):** Annualizes hourly (`×2080`), daily (`×260`), and monthly (`×12`) pay rates, computes linear-interpolated Q1/median/Q3 percentiles, canonicalizes skill aliases (`"Postgres"` / `"PostgreSQL"`, `"JS"` / `"JavaScript"`, `"React.js"` / `"React"`, `"AWS"` / `"Amazon Web Services"`, `"K8s"` / `"Kubernetes"`), and counts each canonical skill at most once per posting.
 
 ---
 
@@ -68,7 +60,7 @@ intake_node ──(route_after_intake)──┬──[is_clear == False]──�
 
 - **Backend & Agent Orchestration:** Python 3.13, FastAPI, LangGraph (`StateGraph`, `MemorySaver`, `interrupt`, `Command`), LangChain (`@tool`, `with_structured_output`, `bind_tools`), `langchain-groq`, `langchain-google-genai`, Pydantic v2, `pydantic-settings`, `httpx`
 - **Job Data Source:** Adzuna Jobs API (official REST API)
-- **Frontend Workspace (`frontend/`):** React 19, TypeScript (strict), Vite, Tailwind CSS v4, `lucide-react`
+- **Frontend:** React 19, TypeScript (strict), Vite 8, Tailwind CSS v4, `lucide-react`
 
 ---
 
@@ -78,10 +70,8 @@ intake_node ──(route_after_intake)──┬──[is_clear == False]──�
 Joveo/
 ├── AGENTS.md                            # Root AI assistant session instructions
 ├── PROJECT_STATE.md                     # Living milestone tracker and architecture decisions
-├── README.md                            # Project overview, architecture, setup, and API guide
-├── .agents/
-│   ├── instructions.md                  # Workspace scope and operating manual
-│   └── rules/                           # LangGraph, grounding, resilience, quality, security, Git rules
+├── README.md                            # Full-stack overview, setup, samples, and API guide
+├── .agents/                             # Workspace operating manual and engineering guardrails
 ├── .skills/                             # Modular execution runbooks
 ├── backend/
 │   ├── .env.example                     # Sanitized backend environment template
@@ -103,115 +93,103 @@ Joveo/
 │   │   └── schemas/
 │   │       ├── scout.py                 # Request/response Pydantic models
 │   │       └── brief.py                 # MarketBrief Pydantic v2 schema and Markdown renderer
-│   ├── samples/                         # Sample brief output directory
+│   ├── samples/
+│   │   ├── run_samples.py               # Reproducible live runner for sample briefs
+│   │   ├── clear_data_analyst_bangalore/
+│   │   └── ambiguous_engineer_texas/
 │   └── tests/
 │       ├── test_scout_graph.py          # Graph, HITL, retry cap, dedupe, and FastAPI tests
 │       └── test_analytics_and_brief.py  # Salary math, skill merging, >200 batching, brief tests
 └── frontend/
+    ├── .env.example                     # Sanitized VITE_API_BASE_URL template
     ├── package.json
-    ├── tsconfig.json
     ├── vite.config.ts
     └── src/
-        ├── App.tsx
-        ├── App.css
-        ├── index.css
-        └── main.tsx
+        ├── App.tsx                      # Single-workspace HITL state flow
+        ├── api/scoutClient.ts           # Typed FastAPI client
+        ├── types/scout.ts               # Strict TypeScript interfaces mirroring backend schemas
+        └── components/
+            ├── RequestBar.tsx           # Prompt input and quick-try example chips
+            ├── ClarificationCard.tsx    # Inline HITL clarifying-question card
+            └── BriefViewer.tsx          # Formatted brief, Markdown/JSON toggle, and Run Notes
 ```
 
 ---
 
-## 5. Local Setup & Running
+## 5. Local Setup & Running (Windows PowerShell)
 
 ### Prerequisites
 - Python 3.11+ (verified with Python 3.13)
+- Node.js 20+ and npm
 - Adzuna API credentials (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`)
 - At least one supported LLM API key (`GROQ_API_KEY` or `GEMINI_API_KEY`)
 
-### Backend Setup
+### 1. Backend Setup & Run
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+# Edit backend/.env and set ADZUNA_APP_ID, ADZUNA_APP_KEY, and GROQ_API_KEY (or GEMINI_API_KEY)
+uvicorn app.main:app --reload --port 8000
+```
 
-1. Create and activate the virtual environment inside `backend/`:
+Run backend unit tests:
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
 
-   ```powershell
-   cd backend
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   ```
+### 2. Frontend Setup & Run
+In a second PowerShell terminal:
+```powershell
+cd frontend
+npm install
+Copy-Item .env.example .env
+npm run dev
+```
 
-2. Create `backend/.env` from `backend/.env.example` and populate your own keys (never commit `.env`):
-
-   ```ini
-   ADZUNA_APP_ID=your_adzuna_app_id
-   ADZUNA_APP_KEY=your_adzuna_app_key
-   GROQ_API_KEY=your_groq_api_key
-   GEMINI_API_KEY=your_gemini_api_key
-   LLM_PROVIDER=auto
-   GROQ_MODEL=llama-3.3-70b-versatile
-   GEMINI_MODEL=gemini-2.5-flash
-   HTTP_TIMEOUT_SECONDS=15.0
-   MIN_POSTINGS_THRESHOLD=10
-   ```
-
-3. Run the FastAPI server from `backend/`:
-
-   ```powershell
-   uvicorn app.main:app --reload --port 8000
-   ```
-
-4. Run the backend verification test suite from `backend/`:
-
-   ```powershell
-   python -m unittest discover -s tests -v
-   ```
+Verify frontend lint, typecheck, and production build:
+```powershell
+cd frontend
+npm run lint
+npx tsc --noEmit
+npm run build
+```
 
 ---
 
 ## 6. API Endpoints
 
-### `GET /health` & `GET /api/health`
-Returns service liveness status:
-
-```json
-{ "status": "ok" }
-```
-
-### `POST /api/scout/start`
-Starts a new Talent Market Scout workflow run for a hiring prompt.
-
-- **Request Body:**
-  ```json
-  {
-    "raw_request": "Engineer, Texas",
-    "thread_id": "optional-custom-thread-id"
-  }
-  ```
-- **Response (`paused` when clarification is required):**
-  Returns `status: "paused"`, the active `thread_id`, `1–3` targeted `questions`, partially extracted slots, and `run_notes`.
-- **Response (`completed` when the request is already clear):**
-  Returns `status: "completed"`, `thread_id`, extracted slots (`role`, `location`, `seniority`, `work_mode`, `currency`), `raw_postings_count`, `deduped_postings_count`, `deduped_postings_preview`, `retry_count`, `analytics_summary`, structured JSON `market_brief` (`summary`, `insights`, `recommendations`, `hiring_outlook`, `run_notes`), `market_brief_markdown`, and `run_notes`.
-
-### `POST /api/scout/resume`
-Resumes a paused `thread_id` with the user's clarifying answers via LangGraph `Command(resume=...)`.
-
-- **Request Body:**
-  ```json
-  {
-    "thread_id": "active-paused-thread-id",
-    "answers": "Senior Backend Software Engineer, Austin, hybrid"
-  }
-  ```
-- **Response:**
-  Returns `ScoutRunResponse` with `status: "completed"`, updated slots, `analytics_summary`, structured JSON `market_brief`, rendered `market_brief_markdown`, and `run_notes`. Returns HTTP `404` for an unknown `thread_id` or `409` if the thread is not awaiting input.
+- **`GET /health` & `GET /api/health`:** Liveness check returning `{"status": "ok"}`.
+- **`POST /api/scout/start`:** Accepts `{"raw_request": "...", "thread_id": "..."}`. Returns `status: "paused"` with `thread_id` and `1–3` clarifying `questions` when ambiguous, or `status: "completed"` with `analytics_summary`, `market_brief`, `market_brief_markdown`, and `run_notes` when clear.
+- **`POST /api/scout/resume`:** Accepts `{"thread_id": "...", "answers": "..."}`, resumes the paused LangGraph thread via `Command(resume=...)`, and returns the completed `ScoutRunResponse`. Returns HTTP `404` for unknown `thread_id` or `409` if not awaiting input.
 
 ---
 
-## 7. Upcoming Capabilities
+## 7. Reproducible Sample Runs (`backend/samples/`)
 
-- **Interactive Frontend UI:** Strictly typed React + TypeScript + Tailwind interface in `frontend/src/` for prompt intake, HITL clarification cards, and formatted/JSON brief exploration.
-- **Reproducible Sample Outputs & Architecture Write-Up:** End-to-end sample briefs in `backend/samples/` and a concise architecture & failure-mode write-up.
+Generated against the live Adzuna Jobs API and Groq LLM (`openai/gpt-oss-120b`) via `backend/samples/run_samples.py`:
+
+1. **Clear Request (`backend/samples/clear_data_analyst_bangalore/`):**
+   - Prompt: `"Data Analyst, Bangalore"` (skips clarification; `0` clarifying questions needed).
+   - Output: [brief.json](backend/samples/clear_data_analyst_bangalore/brief.json) & [brief.md](backend/samples/clear_data_analyst_bangalore/brief.md) (`49` deduplicated postings, `12.2%` pay disclosure, `INR 1,100,000 – INR 1,825,000` band, `Medium` confidence, `Competitive` outlook).
+2. **Ambiguous Request with HITL Pause (`backend/samples/ambiguous_engineer_texas/`):**
+   - Prompt: `"Engineer, Texas"` → paused via `interrupt()` with 3 targeted questions → resumed via `Command(resume="Senior Backend Software Engineer, Austin, Texas, hybrid")`.
+   - Output: [clarification_qa.json](backend/samples/ambiguous_engineer_texas/clarification_qa.json), [brief.json](backend/samples/ambiguous_engineer_texas/brief.json) & [brief.md](backend/samples/ambiguous_engineer_texas/brief.md) (broadened from 3 initial results to `40` deduplicated postings in retry 1/2, `100%` pay disclosure, `USD 155,803 – USD 210,705` band, `High` confidence, `Favourable` outlook).
 
 ---
 
-## 8. AI-Assisted Development Disclosure
+## 8. Known Limitations
+
+- **Checkpointer Persistence:** `MemorySaver` stores active HITL threads in process memory; restarting the FastAPI server clears paused threads (switchable to `SqliteSaver` or `PostgresSaver` for durable production persistence).
+- **Adzuna Salary Estimates:** Adzuna includes predicted salaries on a subset of listings (`salary_is_predicted == "1"`); these are surfaced transparently in `run_notes` rather than silently filtered out.
+- **Static FX Reference Rates:** Cross-currency normalization uses static fallback rates when mixed currencies appear in a single query.
+- **Skill Extraction Scope:** Skill frequencies rely on curated canonical patterns (plus bounded LLM extraction for datasets exceeding `200` postings) and depend on keyword presence inside Adzuna's posting snippets/descriptions.
+
+---
+
+## 9. AI-Assisted Development Disclosure
 
 This project was developed with AI assistance using the **Gemini 4 Hydrogen** model alongside human architectural design, review, and verification.
