@@ -64,7 +64,7 @@ export function RequestBar({
           <button
             type="submit"
             disabled={isLoading || !query.trim()}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-amber-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 disabled:cursor-not-allowed disabled:bg-amber-200 disabled:text-slate-500"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition enabled:hover:bg-amber-500 enabled:active:bg-amber-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 disabled:cursor-not-allowed disabled:bg-amber-400 disabled:text-slate-950"
           >
             {isLoading ? (
               <>
