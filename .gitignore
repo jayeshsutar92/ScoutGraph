@@ -1,5 +1,6 @@
-# Local-only cumulative build log
+# Local-only cumulative build log & architecture walkthrough
 explain.txt
+architecture_exploration.md
 
 # Secrets & environment files
 .env
